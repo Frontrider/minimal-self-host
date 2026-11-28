@@ -59,7 +59,7 @@ services:
       caddy.8_handle.1_respond: '"<html><body style=\"margin:0\"><iframe src=\"{file./var/environment/global-env/SCHEME}://{http.request.host}:8443/\" style=\"border:0;width:100vw;height:100vh\"></iframe></body></html>" 200'
       caddy.8_handle: '/users*'
     volumes:
-      # Caddy reads labels; host-monitor uses the socket to stop overloaded containers.
+      # Caddy reads labels;
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # Host metrics, not this container's cgroup limits.
       - /proc:/host/proc:ro
@@ -69,7 +69,6 @@ services:
       - ./logs/tailscale:/var/log/tailscale
       - ./logs/anywherelan:/var/log/anywherelan
       - ./logs/fail2ban:/var/log/fail2ban
-      - ./logs/host-monitor:/var/log/host-monitor
       - tailscale_state:/var/lib/tailscale
       # Core prepares shared directories before the apps start.
       - data:/data
