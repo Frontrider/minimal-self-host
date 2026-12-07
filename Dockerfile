@@ -3,7 +3,7 @@ ARG LLDAP_VERSION=v0.6.3
 ARG AWL_VERSION=v0.20.0
 ARG NOIP_DUC_VERSION=3.3.0
 ARG CLOUDFLARED_VERSION=latest
-ARG ANUBIS_VERSION=latest
+ARG ANUBIS_VERSION=v1.28.2
 
 # Build stage: fetches the s6-overlay runtime, copied into the image below.
 FROM alpine:3.22 AS base-build
@@ -131,25 +131,36 @@ RUN set -eux; \
     chmod +x /cloudflared; \
     test -x /cloudflared
 
-# Build stage: official Anubis static binary.
+# Build stage: official Anubis static binary. Releases publish it inside a
+# versioned tarball (anubis-<version>-linux-<arch>.tar.gz), not as a bare file.
 FROM alpine:3.22 AS anubis-build
 ARG ANUBIS_VERSION
 ARG TARGETARCH=amd64
 
 RUN set -eux; \
-    apk add --no-cache curl; \
+    apk add --no-cache curl tar; \
     case "$TARGETARCH" in \
         amd64) anubis_arch=amd64 ;; \
         arm64) anubis_arch=arm64 ;; \
         *) echo "Unsupported Anubis architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac; \
     if [ "$ANUBIS_VERSION" = "latest" ]; then \
-        url="https://github.com/TecharoHQ/anubis/releases/latest/download/anubis-linux-${anubis_arch}"; \
+        tag="$(curl --retry 5 --retry-all-errors -fsSL -o /dev/null -w '%{url_effective}' \
+            "https://github.com/TecharoHQ/anubis/releases/latest" | sed 's#.*/tag/##; s#/$##')"; \
     else \
-        url="https://github.com/TecharoHQ/anubis/releases/download/${ANUBIS_VERSION}/anubis-linux-${anubis_arch}"; \
+        case "$ANUBIS_VERSION" in \
+            v*) tag="$ANUBIS_VERSION" ;; \
+            *) tag="v${ANUBIS_VERSION}" ;; \
+        esac; \
     fi; \
-    curl --retry 5 --retry-all-errors -fsSL "$url" -o /anubis; \
-    chmod +x /anubis; \
+    version="${tag#v}"; \
+    curl --retry 5 --retry-all-errors -fsSL \
+        "https://github.com/TecharoHQ/anubis/releases/download/${tag}/anubis-${version}-linux-${anubis_arch}.tar.gz" \
+        -o /tmp/anubis.tar.gz; \
+    mkdir -p /tmp/anubis; \
+    tar -C /tmp/anubis -xzf /tmp/anubis.tar.gz; \
+    install -D -m 0755 "/tmp/anubis/anubis-${version}-linux-${anubis_arch}/bin/anubis" /anubis; \
+    rm -rf /tmp/anubis /tmp/anubis.tar.gz; \
     test -x /anubis
 
 FROM alpine:3.22 AS core
