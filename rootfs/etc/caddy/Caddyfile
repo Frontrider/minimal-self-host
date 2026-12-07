@@ -1,11 +1,15 @@
 {
 	# DEBUG_MODE=true at build time sets this to "debug", which raises Caddy's own log level.
 	{$CADDY_GLOBAL_DEBUG}
-	# Tailscale serve terminates TLS and forwards over loopback.
+	# Cloudflare and Anywherelan forward over loopback. In No-IP mode nginx
+	# terminates TLS in front of Anubis and Caddy.
 	servers {
 		trusted_proxies static 127.0.0.1/8
 	}
 }
+
+# The Caddy service copies the selected mode's site files into this directory.
+import sites/*.caddy
 
 http://:8080 {
     reverse_proxy 127.0.0.1:8639
@@ -33,24 +37,5 @@ http://:8082 {
     }
 }
 
-http://:8443 {
-    reverse_proxy 127.0.0.1:17180
-}
-
-:80 {
-    handle /__health {
-        respond 200
-    }
-    @tailscale expression `"{$CADDY_HTTPS_MODE_ENABLED}" == "true"`
-    handle @tailscale {
-        redir https://{file./var/environment/global-env/DOMAIN}{uri} permanent
-    }
-
-    handle {
-        reverse_proxy 127.0.0.1:90
-    }
-
-    log {
-        output stdout
-    }
-}
+# :80 and :8443 are provided by sites-available/http.caddy and
+# sites-available/lldap.caddy in non-No-IP modes.

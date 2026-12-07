@@ -1,5 +1,6 @@
 #!/command/with-contenv sh
 exec 2>&1
+. /etc/s6-overlay/noip-mode.sh
 # Docker tag routing: caddy-docker-proxy reads the caddy.* labels of containers from the Docker socket.
 # DEBUG_MODE=true turns on Caddy's global debug option through the {$CADDY_GLOBAL_DEBUG} placeholder in the Caddyfile.
 export CADDY_GLOBAL_DEBUG=""
@@ -7,15 +8,40 @@ if [ "${DEBUG_MODE:-false}" = "true" ]; then
     export CADDY_GLOBAL_DEBUG=debug
 fi
 
+# Select the site files for the connectivity mode. The available files live in
+# /etc/caddy/sites-available; /etc/caddy/sites is the only directory Caddy
+# imports, so it contains just the selected configuration.
+sites=/etc/caddy/sites
+mkdir -p "$sites"
+rm -f "$sites/noip.caddy" "$sites/lldap.caddy" "$sites/http.caddy" /etc/caddy/acme-email.caddy
+if noip_configured && cloudflare_configured; then
+    echo "No-IP and Cloudflare Tunnel cannot both be configured" >&2
+    exit 1
+fi
+if noip_configured && ! public_domain_valid; then
+    echo "DOMAIN is not a valid public No-IP hostname: $DOMAIN" >&2
+    exit 1
+fi
+if cloudflare_configured && ! public_domain_valid; then
+    echo "DOMAIN is not a valid public Cloudflare hostname: $DOMAIN" >&2
+    exit 1
+fi
+if noip_configured; then
+    # nginx terminates TLS and owns 80/443/8443; Caddy only serves :90 and the
+    # local listeners.
+    :
+else
+    cp /etc/caddy/sites-available/http.caddy "$sites/http.caddy"
+    cp /etc/caddy/sites-available/lldap.caddy "$sites/lldap.caddy"
+fi
+
 export CADDY_HTTPS_MODE_ENABLED=false
 mkdir -p /var/environment/global-env
-rm -f /var/environment/global-env/TAILSCALE_ENABLED
 printf '%s' off > /var/environment/global-env/HTTPS_ENABLED.tmp
 printf '%s' http > /var/environment/global-env/SCHEME.tmp
-# A domain from the environment replaces the connectivity services, so Tailscale
-# is not providing certificates in that mode.
-if [ -z "${DOMAIN:-}" ] && [ -n "${TS_AUTH_KEY:-}" ]; then
-    export CADDY_HTTPS_MODE_ENABLED=true
+# No-IP terminates TLS in nginx. Cloudflare terminates TLS at its edge, so
+# Caddy stays on HTTP and does not redirect.
+if noip_configured || cloudflare_configured; then
     printf '%s' on > /var/environment/global-env/HTTPS_ENABLED.tmp
     printf '%s' https > /var/environment/global-env/SCHEME.tmp
 fi

@@ -1,0 +1,11 @@
+https://{$DOMAIN}:4443 {
+    bind 127.0.0.1
+
+    tls {
+        issuer acme {
+            import /etc/caddy/acme-email.caddy
+        }
+    }
+
+    reverse_proxy 127.0.0.1:90
+}

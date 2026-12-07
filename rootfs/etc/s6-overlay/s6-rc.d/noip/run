@@ -1,0 +1,14 @@
+#!/command/with-contenv sh
+exec 2>&1
+
+# Official No-IP Dynamic Update Client. The amd64 build is No-IP's musl binary;
+# the arm64 build is the official package binary running through gcompat.
+hostnames="${NOIP_HOSTNAMES:-${DOMAIN:-}}"
+if [ -z "$hostnames" ]; then
+    echo "DOMAIN or NOIP_HOSTNAMES is required" >&2
+    exit 1
+fi
+
+export NOIP_HOSTNAMES="$hostnames"
+
+exec /usr/local/bin/noip-duc

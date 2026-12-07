@@ -1,0 +1,26 @@
+#!/command/with-contenv sh
+exec 2>&1
+
+if [ -n "${ACME_EMAIL:-}" ]; then
+    email_args="--email $ACME_EMAIL"
+else
+    email_args="--register-unsafely-without-email"
+fi
+
+while true; do
+    interval=43200
+    if ! /usr/bin/certbot certonly --webroot -w /var/www/certbot \
+        -d "$DOMAIN" --cert-name app \
+        --deploy-hook /usr/local/lib/localhost/deploy-cert.sh \
+        --non-interactive --agree-tos --keep-until-expiring \
+        $email_args; then
+        interval=300
+    fi
+    # certbot only runs its deploy hook on issuance or renewal. Re-export when
+    # the certificate volume was recreated but the certbot state survived.
+    if [ -s /etc/letsencrypt/live/app/fullchain.pem ] &&
+       ! cmp -s /etc/letsencrypt/live/app/fullchain.pem /var/environment/certs/fullchain.pem; then
+        /usr/local/lib/localhost/deploy-cert.sh || true
+    fi
+    sleep "$interval"
+done

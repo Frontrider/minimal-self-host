@@ -1,0 +1,12 @@
+#!/command/with-contenv sh
+exec 2>&1
+
+# Anubis filters traffic between nginx (TLS) and Caddy (app site on :90).
+export BIND=127.0.0.1:8089
+export TARGET=http://127.0.0.1:90
+export METRICS_BIND=127.0.0.1:9090
+export COOKIE_DOMAIN="${DOMAIN:-}"
+export COOKIE_SECURE=true
+export SLOG_LEVEL=INFO
+
+exec /usr/local/bin/anubis

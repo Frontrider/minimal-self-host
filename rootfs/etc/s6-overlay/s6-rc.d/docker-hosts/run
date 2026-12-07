@@ -1,0 +1,43 @@
+#!/command/with-contenv sh
+exec 2>&1
+
+# Caddy runs with host networking, so Docker's DNS is not available to it.
+# Resolve the service-manager container through the Docker API and keep an
+# entry in /etc/hosts for the /sidebar route.
+name=service-manager
+hosts=/etc/hosts
+
+while true; do
+    ip=""
+    for id in $(curl -fsS --unix-socket /var/run/docker.sock \
+        'http://localhost/containers/json' 2>/dev/null |
+        jq -r '.[].Id' 2>/dev/null); do
+        ip="$(curl -fsS --unix-socket /var/run/docker.sock \
+            "http://localhost/containers/${id}/json" 2>/dev/null |
+            jq -r --arg name "$name" '
+                select(
+                    ((.Name | ltrimstr("/")) == $name) or
+                    ([.NetworkSettings.Networks[].Aliases[]?] | index($name) != null)
+                ) |
+                [.NetworkSettings.Networks[].IPAddress]
+                | map(select(. != ""))
+                | first // empty
+            ' 2>/dev/null | head -n1)"
+        ip="${ip%%/*}"
+        [ -n "$ip" ] && [ "$ip" != "null" ] && break
+    done
+
+    if [ -n "$ip" ] && [ "$ip" != "null" ]; then
+        if ! grep -q "^${ip}[[:space:]]\+${name}$" "$hosts"; then
+            tmp="/tmp/hosts.$$"
+            awk -v name="$name" '$NF != name' "$hosts" > "$tmp"
+            printf '%s %s\n' "$ip" "$name" >> "$tmp"
+            # /etc/hosts is a Docker bind mount; write in place instead of
+            # replacing the file.
+            cat "$tmp" > "$hosts"
+            rm -f "$tmp"
+        fi
+    fi
+
+    sleep 5
+done

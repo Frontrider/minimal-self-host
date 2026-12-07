@@ -1,0 +1,17 @@
+#!/command/with-contenv sh
+exec 2>&1
+
+mkdir -p /var/www/certbot /etc/nginx/tls
+
+# Use the exported certificate when present; otherwise start with the HTTP-only
+# bootstrap so certbot can answer the ACME HTTP-01 challenge on port 80.
+if [ -s /var/environment/certs/fullchain.pem ] &&
+   [ -s /var/environment/certs/privkey.pem ]; then
+    cp /var/environment/certs/fullchain.pem /etc/nginx/tls/fullchain.pem
+    cp /var/environment/certs/privkey.pem /etc/nginx/tls/privkey.pem
+    conf=/etc/nginx/noip.conf
+else
+    conf=/etc/nginx/noip-http.conf
+fi
+
+exec /usr/sbin/nginx -c "$conf" -g 'daemon off;'

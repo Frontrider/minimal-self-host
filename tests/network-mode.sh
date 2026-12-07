@@ -9,8 +9,10 @@ if [ "${1:-}" != "--inside" ] && [ "${1:-}" != "--inside-awl" ] && [ "${1:-}" !=
             -e CADDY_HTTPS_MODE_ENABLED="$mode" \
             -v "$root:/source:ro" \
             -v "$root/rootfs/etc/s6-overlay/s6-rc.d/anywherelan-enabled:/etc/s6-overlay/s6-rc.d/anywherelan-enabled:ro" \
-            -v "$root/rootfs/etc/s6-overlay/s6-rc.d/tailscale-enabled:/etc/s6-overlay/s6-rc.d/tailscale-enabled:ro" \
             -v "$root/rootfs/etc/s6-overlay/s6-rc.d/domain-file:/etc/s6-overlay/s6-rc.d/domain-file:ro" \
+            -v "$root/rootfs/etc/s6-overlay/s6-rc.d/noip-enabled:/etc/s6-overlay/s6-rc.d/noip-enabled:ro" \
+            -v "$root/rootfs/etc/s6-overlay/s6-rc.d/cloudflare-enabled:/etc/s6-overlay/s6-rc.d/cloudflare-enabled:ro" \
+            -v "$root/rootfs/etc/s6-overlay/noip-mode.sh:/etc/s6-overlay/noip-mode.sh:ro" \
             "$image" /source/tests/network-mode.sh --inside
     done
     docker run --rm --network none --cap-add NET_ADMIN --device /dev/net/tun \
@@ -186,21 +188,6 @@ fi
 mkdir -p /var/environment/global-env /run/s6/container_environment
 printf '%s' test.example > /var/environment/global-env/DOMAIN
 
-if [ "$CADDY_HTTPS_MODE_ENABLED" = true ]; then
-    printf '%s' test-key > /run/s6/container_environment/TS_AUTH_KEY
-    enabled=tailscale-enabled
-    disabled=anywherelan-enabled
-else
-    rm -f /run/s6/container_environment/TS_AUTH_KEY
-    enabled=anywherelan-enabled
-    disabled=tailscale-enabled
-fi
-/command/execlineb -c "$(cat "/source/rootfs/etc/s6-overlay/s6-rc.d/$enabled/up")"
-if /command/execlineb -c "$(cat "/source/rootfs/etc/s6-overlay/s6-rc.d/$disabled/up")"; then
-    echo "Disabled network mode unexpectedly started" >&2
-    exit 1
-fi
-
 fixture='main https://test.example/login http&#x3A;&#x2F;&#x2F;test.example&#x2F;login'
 /bin/caddy respond --listen 127.0.0.1:90 \
     --header 'Content-Type: text/html; charset=utf-8' \
@@ -208,7 +195,10 @@ fixture='main https://test.example/login http&#x3A;&#x2F;&#x2F;test.example&#x2F
     --header 'Set-Cookie: ci_session=test; path=/; secure; HttpOnly' \
     --body "$fixture" >/dev/null 2>&1 &
 /bin/caddy respond --listen 127.0.0.1:8639 --body admin >/dev/null 2>&1 &
-/bin/caddy run --config /source/rootfs/etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 &
+mkdir -p /tmp/caddy/sites
+cp /source/rootfs/etc/caddy/Caddyfile /tmp/caddy/Caddyfile
+cp /source/rootfs/etc/caddy/sites-available/http.caddy /tmp/caddy/sites/http.caddy
+/bin/caddy run --config /tmp/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 &
 
 tries=0
 until curl -sS -o /dev/null http://127.0.0.1:8080/ 2>/dev/null; do
@@ -241,7 +231,7 @@ else
     [ "$(curl -fsS http://127.0.0.1/)" = "$fixture" ]
 fi
 
-# A domain from the environment replaces both connectivity services.
+# A domain from the environment replaces the connectivity services.
 printf '%s' stale.example > /var/environment/global-env/domain
 printf '%s' direct.example:90 > /run/s6/container_environment/DOMAIN
 /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/domain-file/up)"
@@ -250,13 +240,77 @@ printf '%s' direct.example:90 > /run/s6/container_environment/DOMAIN
 printf '%s' 127.0.0.1:90 > /run/s6/container_environment/DOMAIN
 /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/domain-file/up)"
 [ "$(cat /var/environment/global-env/DOMAIN)" = 127.0.0.1:90 ]
-for service in anywherelan-enabled tailscale-enabled; do
-    if /command/execlineb -c "$(cat "/source/rootfs/etc/s6-overlay/s6-rc.d/$service/up")"; then
-        echo "$service started with DOMAIN configured" >&2
-        exit 1
-    fi
-done
+if /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/anywherelan-enabled/up)"; then
+    echo "Anywherelan started with DOMAIN configured" >&2
+    exit 1
+fi
 rm -f /run/s6/container_environment/DOMAIN
 /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/domain-file/up)"
 [ ! -e /var/environment/global-env/domain ]
+
+# No-IP credentials turn DOMAIN into the public hostname and disable Anywherelan.
+printf '%s' noip.example > /run/s6/container_environment/DOMAIN
+printf '%s' noip-user > /run/s6/container_environment/NOIP_USERNAME
+printf '%s' noip-pass > /run/s6/container_environment/NOIP_PASSWORD
+/command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/domain-file/up)"
+[ "$(cat /var/environment/global-env/DOMAIN)" = noip.example ]
+if /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/anywherelan-enabled/up)"; then
+    echo "Anywherelan started with No-IP configured" >&2
+    exit 1
+fi
+if ! /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/noip-enabled/up)"; then
+    echo "No-IP mode did not start" >&2
+    exit 1
+fi
+if ! /usr/local/bin/noip-duc --version >/dev/null 2>&1; then
+    echo "The official noip-duc client is not runnable" >&2
+    exit 1
+fi
+if ! /usr/sbin/nginx -v >/dev/null 2>&1; then
+    echo "nginx is not runnable" >&2
+    exit 1
+fi
+if [ ! -x /usr/local/bin/anubis ]; then
+    echo "anubis is not installed" >&2
+    exit 1
+fi
+if ! /usr/bin/certbot --version >/dev/null 2>&1; then
+    echo "certbot is not runnable" >&2
+    exit 1
+fi
+rm -f /run/s6/container_environment/DOMAIN \
+    /run/s6/container_environment/NOIP_USERNAME \
+    /run/s6/container_environment/NOIP_PASSWORD
+
+# Cloudflare Tunnel uses DOMAIN, disables Anywherelan, and conflicts with No-IP.
+printf '%s' cf.example > /run/s6/container_environment/DOMAIN
+printf '%s' tunnel-token > /run/s6/container_environment/CLOUDFLARE_TUNNEL_TOKEN
+/command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/domain-file/up)"
+[ "$(cat /var/environment/global-env/DOMAIN)" = cf.example ]
+if /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/anywherelan-enabled/up)"; then
+    echo "Anywherelan started with Cloudflare configured" >&2
+    exit 1
+fi
+if ! /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/cloudflare-enabled/up)"; then
+    echo "Cloudflare mode did not start" >&2
+    exit 1
+fi
+if ! /usr/local/bin/cloudflared --version >/dev/null 2>&1; then
+    echo "The official cloudflared client is not runnable" >&2
+    exit 1
+fi
+printf '%s' noip-user > /run/s6/container_environment/NOIP_USERNAME
+printf '%s' noip-pass > /run/s6/container_environment/NOIP_PASSWORD
+if /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/cloudflare-enabled/up)"; then
+    echo "Cloudflare started with No-IP configured" >&2
+    exit 1
+fi
+if /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/noip-enabled/up)"; then
+    echo "No-IP started with Cloudflare configured" >&2
+    exit 1
+fi
+rm -f /run/s6/container_environment/DOMAIN \
+    /run/s6/container_environment/CLOUDFLARE_TUNNEL_TOKEN \
+    /run/s6/container_environment/NOIP_USERNAME \
+    /run/s6/container_environment/NOIP_PASSWORD
 echo "Network mode $CADDY_HTTPS_MODE_ENABLED passed"

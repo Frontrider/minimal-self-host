@@ -1,13 +1,16 @@
 # Released service binaries, downloaded from GitHub releases.
 ARG LLDAP_VERSION=v0.6.3
 ARG AWL_VERSION=v0.20.0
+ARG NOIP_DUC_VERSION=3.3.0
+ARG CLOUDFLARED_VERSION=latest
+ARG ANUBIS_VERSION=latest
 
-# Build stage: fetches the s6-overlay and Tailscale runtime, copied into the image below.
+# Build stage: fetches the s6-overlay runtime, copied into the image below.
 FROM alpine:3.22 AS base-build
 ARG S6_OVERLAY_VERSION=3.2.3.2
 ARG TARGETARCH=amd64
 
-RUN apk add --no-cache curl xz tailscale
+RUN apk add --no-cache curl xz
 
 RUN set -eux; \
     mkdir -p /s6root; \
@@ -70,19 +73,104 @@ RUN set -eux; \
     test -x /awlroot/awl; \
     rm /tmp/awl.tar.gz
 
+# Build stage: extracts No-IP's official prebuilt DUC. amd64 has a musl binary;
+# arm64 only ships a glibc package binary, so gcompat is used at runtime.
+FROM alpine:3.22 AS noip-duc-build
+ARG NOIP_DUC_VERSION
+ARG TARGETARCH=amd64
+
+RUN set -eux; \
+    apk add --no-cache binutils curl gzip tar xz zstd; \
+    curl --retry 5 --retry-all-errors -fsSL \
+        "https://dmej8g5cpdyqd.cloudfront.net/downloads/noip-duc_${NOIP_DUC_VERSION}.tar.gz" \
+        -o /tmp/noip-duc.tar.gz; \
+    tar -xzf /tmp/noip-duc.tar.gz -C /tmp; \
+    src="/tmp/noip-duc_${NOIP_DUC_VERSION}"; \
+    mkdir -p /noip; \
+    case "$TARGETARCH" in \
+        amd64) \
+            gzip -dc "$src/binaries/noip-duc_${NOIP_DUC_VERSION}_x86_64-musl.gz" \
+                > /noip/noip-duc \
+            ;; \
+        arm64) \
+            cd "$src/binaries"; \
+            ar x "noip-duc_${NOIP_DUC_VERSION}_arm64.deb"; \
+            for data in data.tar.*; do \
+                case "$data" in \
+                    *.zst) zstd -dc "$data" | tar -xf - -C /noip ;; \
+                    *) tar -xf "$data" -C /noip ;; \
+                esac; \
+            done; \
+            bin=/noip/usr/bin/noip-duc; \
+            [ -f "$bin" ] || bin="$(find /noip -type f -name noip-duc | head -n 1)"; \
+            cp "$bin" /noip/noip-duc \
+            ;; \
+        *) echo "Unsupported No-IP DUC architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    chmod +x /noip/noip-duc; \
+    test -x /noip/noip-duc
+
+# Build stage: official cloudflared static binary.
+FROM alpine:3.22 AS cloudflared-build
+ARG CLOUDFLARED_VERSION
+ARG TARGETARCH=amd64
+
+RUN set -eux; \
+    apk add --no-cache curl; \
+    case "$TARGETARCH" in \
+        amd64) cf_arch=amd64 ;; \
+        arm64) cf_arch=arm64 ;; \
+        *) echo "Unsupported cloudflared architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    if [ "$CLOUDFLARED_VERSION" = "latest" ]; then \
+        url="https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${cf_arch}"; \
+    else \
+        url="https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-${cf_arch}"; \
+    fi; \
+    curl --retry 5 --retry-all-errors -fsSL "$url" -o /cloudflared; \
+    chmod +x /cloudflared; \
+    test -x /cloudflared
+
+# Build stage: official Anubis static binary.
+FROM alpine:3.22 AS anubis-build
+ARG ANUBIS_VERSION
+ARG TARGETARCH=amd64
+
+RUN set -eux; \
+    apk add --no-cache curl; \
+    case "$TARGETARCH" in \
+        amd64) anubis_arch=amd64 ;; \
+        arm64) anubis_arch=arm64 ;; \
+        *) echo "Unsupported Anubis architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    if [ "$ANUBIS_VERSION" = "latest" ]; then \
+        url="https://github.com/TecharoHQ/anubis/releases/latest/download/anubis-linux-${anubis_arch}"; \
+    else \
+        url="https://github.com/TecharoHQ/anubis/releases/download/${ANUBIS_VERSION}/anubis-linux-${anubis_arch}"; \
+    fi; \
+    curl --retry 5 --retry-all-errors -fsSL "$url" -o /anubis; \
+    chmod +x /anubis; \
+    test -x /anubis
+
 FROM alpine:3.22 AS core
 LABEL authors="frontrider"
-RUN apk add --no-cache ca-certificates cyrus-sasl curl fail2ban inotify-tools jq logrotate openssl py3-ldap3 rsyslog tzdata unzip
+ARG TARGETARCH=amd64
+RUN apk add --no-cache ca-certificates certbot cyrus-sasl curl fail2ban inotify-tools jq libgcc logrotate nginx openssl py3-ldap3 rsyslog tzdata unzip \
+    && if [ "$TARGETARCH" = "arm64" ]; then apk add --no-cache gcompat libc6-compat || exit 1; fi
 RUN addgroup -S -g 1000 files && adduser -S -u 1000 -G files -h /data files
 COPY --from=base-build /s6root/ /
 
- COPY --from=base-build /usr/bin/tailscale /usr/bin/tailscale
-COPY --from=base-build /usr/sbin/tailscaled /usr/sbin/tailscaled
 COPY --from=build /bin/caddy /bin/caddy
 COPY --from=auth-build /authroot/ /
 COPY --from=awl-build /awlroot/awl /usr/local/bin/awl
+COPY --from=noip-duc-build /noip/noip-duc /usr/local/bin/noip-duc
+COPY --from=cloudflared-build /cloudflared /usr/local/bin/cloudflared
+COPY --from=anubis-build /anubis /usr/local/bin/anubis
 COPY rootfs/ /
-RUN chmod +x /etc/s6-overlay/s6-rc.d/*/run \
-    && mkdir -p /config /var/lib/tailscale /var/log/tailscale /var/environment/global-env
-EXPOSE 80 90 443 8080 8082 8443 22000/tcp 22000/udp
+# Remove leftovers that are not part of the s6 service tree.
+RUN rm -rf /etc/s6-overlay/s6-rc.d/user-bundles.d \
+    && rm -f /etc/s6-overlay/s6-rc.d/noip/up
+RUN chmod +x /etc/s6-overlay/s6-rc.d/*/run /usr/local/lib/localhost/deploy-cert.sh \
+    && mkdir -p /config /var/environment/global-env /var/environment/certs /var/www/certbot
+EXPOSE 80 90 443 8080 8082 8443
 ENTRYPOINT ["/init"]

@@ -38,7 +38,12 @@
             .then(function (items) {
                 items.forEach(function (item) {
                     const link = document.createElement("a");
-                    link.href = item.href;
+                    const port = item.port
+                    let url = window.location.protocol+"://"+window.location.hostname
+                    if (port == null){
+                        url += ":"+port;
+                    }
+                    link.href =  url + "/"+ item.href;
                     link.textContent = item.name;
                     nav.appendChild(link);
                 });

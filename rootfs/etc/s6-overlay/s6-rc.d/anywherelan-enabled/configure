@@ -1,14 +1,19 @@
 #!/bin/sh
 
+. /etc/s6-overlay/noip-mode.sh
+
+if noip_configured; then
+    echo "No-IP is configured; skipping Anywherelan" >&2
+    exit 1
+fi
+
+if cloudflare_configured; then
+    echo "Cloudflare Tunnel is configured; skipping Anywherelan" >&2
+    exit 1
+fi
+
 if [ -n "${DOMAIN:-}" ]; then
     echo "DOMAIN is configured; skipping Anywherelan" >&2
     exit 1
 fi
 
-if [ -n "${TS_AUTH_KEY:-}" ]; then
-    echo "Tailscale auth key configured; skipping Anywherelan" >&2
-    exit 1
-fi
-
-# DOMAIN is published by the anywherelan service from its local API.
-mkdir -p /var/environment/global-env

@@ -1,0 +1,3 @@
+dir https://acme-v02.api.letsencrypt.org/directory
+disable_tlsalpn_challenge
+email {$ACME_EMAIL}

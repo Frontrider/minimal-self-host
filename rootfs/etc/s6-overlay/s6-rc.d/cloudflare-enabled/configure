@@ -1,0 +1,23 @@
+#!/bin/sh
+
+. /etc/s6-overlay/noip-mode.sh
+
+if ! cloudflare_configured; then
+    echo "CLOUDFLARE_TUNNEL_TOKEN is not configured; skipping Cloudflare Tunnel" >&2
+    exit 1
+fi
+
+if noip_configured; then
+    echo "No-IP and Cloudflare Tunnel cannot both be configured" >&2
+    exit 1
+fi
+
+if [ -z "${DOMAIN:-}" ]; then
+    echo "DOMAIN must be the public Cloudflare hostname" >&2
+    exit 1
+fi
+
+if ! public_domain_valid; then
+    echo "DOMAIN is not a valid public hostname: $DOMAIN" >&2
+    exit 1
+fi

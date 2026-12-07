@@ -1,64 +1,47 @@
 # Minimal, self-hosted services
 
-This is an experiment for a minimal self hosted stack, that is trying to serve what one person needs out of a cloud environment.
+This is an experiment for a minimal self-hosted stack, that is trying to serve what one person needs out of a cloud environment.
 Nowhere near complete, right now it works as a media center. It should be light enough to run on a raspberry pi, or a small VPS.
-My personal setup is a pi4, with an external hard drive.
+My personal setup is an older dell laptop, with an external hard drive.
 
 Included:
 - An application manager.
-- PiHole: network level ad blocking.
+- a software stack that handles routing for you
+- one click install services
+- basic security systems (fail2ban, authorization)
+- automatic connection security (tunnels, https)
 
-## Connectivity.
+## Connectivity
+The built-in connection methods have been known to work with the same configurations.
+Anywherelan is secure, and works out of the box.
+Port forwarding can give you better speeds (no proxies for your connection).
+Cloudflare tunnel is included because you can set up rules in their gui without touching local files. (chat or games)
 
-## Tailscale
-
-Tailscale was selected as the "connectivity" solution, because it is very easy to set up, and use. It is also free for personal use.
-This is the biggest issue with self-hosting, having a secure way to access your services. Most solutions are cumbersome to set up, with a lot of configurations and knowledge required.
-
-Tailscale reduces it to one value. I'm still concerned that it is *still* too much, but I can't think of a better solution for now.
-
-Treat the tailnet as a trusted area, and don't share it with people you don't fully trust.
-Use syncthing to share files with anyone outside your household, that is fast, easy-ish and secure.
-NEVER expose it to the public internet as it is provided, because it won't be secure. I will NOT be responsible for any data leak, loss, or compromise if you do so.
-
-You will need to install the tailscale client for your platform, and log in with your account. You can find the client here:
-https://tailscale.com/download
-
-## Anywherelan
+### Anywherelan
 
 Anywherelan's admin panel is accessible on 127.0.0.1:8080 on the host computer. Nothing else is exposed.
 HTTPS is also disabled in this mode, because there is no way to get a trusted certificate for a local address.
+This is enabled by default, unless something else was configured.
 
-### Configuration
+### NOIP
 
-You need to create a file named `.env` in the root of the project. You can rename/copy the `release/env` file and use it as a base.
+[NoIp](https://www.noip.com/) can be configured in the image to access the services. You need to manage the port forwarding on your router yourself for this!
+In the env file you need to fill out:
+DOMAIN=
+NOIP_HOSTNAMES=
+NOIP_USERNAME=
+NOIP_PASSWORD=
+ACME_EMAIL=
 
-To start, you need a tailscale auth key, and set it in the env file as `LOCALHOST_TS_AUTH_KEY`.
-Instructions are here.
-https://tailscale.com/docs/features/access-control/auth-keys
+### Cloudflare tunnel
 
-You also need tailscale installed on any machine you want to access the services from, and logged in with your account.
-So your pc, your phone, your tablet, etc.
+Cloudflare tunnels can also be autoconfigured, by filling out these variables in the .env file:
+CLOUDFLARE_TUNNEL_TOKEN=
+DOMAIN=
 
-You also need to enable HTTPS within tailscale.
-https://tailscale.com/docs/how-to/set-up-https-certificates
+At the very least you need an ingress rule for port 8443. This may not work well with game servers and other things that need custom ports.
+Not fully tested, and may not work properly.
 
-Then you have to set the `ADMIN_USER` variable to what you see in your tailscale account as your username.
-You can share the machine with others, and they won't have admin privileges.
-Everything is configured to treat them as regular users.
-
-Authorization uses tailscale's identity headers, so you can just visit the pages from your tailnet, and you will be logged in automatically.
-
-This is the main and only security feature of this stack.
-If you don't know what you're doing, then don't change any of these settings.
-
-I could not lower the barrier of entry any further for now.
-
-## Running
-
-Once you have those two set up, run docker compose up -d, and you can access everything on your tailnet.
-
-You can find the address to the machine on the machine list of your tailscale admin panel, or in the tailscale app for your platform.
 ## Navigation:
 
 Every page has a dynamic sidebar added to them, that contains the links to every application.
@@ -69,23 +52,27 @@ You can use this to navigate.
 
 For jellyfin, if you logged out manually, you can log back in by visiting the page again from the sidebar.
 
-# Future plans
+# Termux
 
-Syncthing covers *private* file sharing needs, but I want a public solution as well that could be used for community building.
-Either use the ol' reliable torrent, or [ipfs](https://ipfs.tech/). 
-The only thing I'm willing to host is a public index so files can be found. Anything else is too expensive to be viable.
+Termux is an android app that gives you linux environment without rooting the phone. (rooting it and installing an actual linux system is more ideal)
+It can let you run this service on unrooted android. 
+https://termux.dev/en/
+https://f-droid.org/packages/com.termux/
+https://play.google.com/store/apps/details?id=com.termux&hl=en-US&pli=1
 
-I also want a chat solution that can be used for personal messaging. 
-Something you can use to send messages to friends and family, people you trust.
-NOT a social media solution. Only a private application that works peer to peer, with at most a handful of users in the same channel.
+Running the `termux.sh` file on your unrooted android inside gives you the same full stack that is normally acquired by either running the release compose file, 
+or the [ISO](https://github.com/Frontrider/local-host-arch). 
+Note that this will NOT handle sandboxing, and logins may also be semi-compromised based on what was exposed. 
 
-I'm either eying jami web (needs testing), or I have an internal experiment that sends them over syncthing as files. 
-The latter is appealing, because the tools are already here and I don't need to set up any additional channels between each node. 
+It still lets you use your phone to run this software on available hardware. (smartphones just from the last 5-6 years are more than strong enough to serve as personal servers)
 
-I also want alternative connectivity solutions, tailscale can not be the only option.
-Syncthing was also selected to open up this possibility, restrict tailscale down to "have a reachable address for every service". 
-I'm looking at the yggdrasil network for that.
 
+You can run this command in termux to install 
+```bash
+curl -fsSL https://raw.githubusercontent.com/Frontrider/minimal-self-host/master/termux.sh \
+-o "/tmp/termux.sh" &&
+bash "/tmp/termux.sh"
+```
 # Disclosure
 
 Yes, I did use an llm for this, because the number of files I needed to edit while still doing trial and error took too long.

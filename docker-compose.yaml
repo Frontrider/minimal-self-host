@@ -4,34 +4,44 @@ services:
       context: .
       target: core
     restart: always
-    hostname: localhost
+    # Caddy owns the host ports directly so any port opened by a Docker label
+    # is reachable. The app-manager stays on the internal bridge and reaches
+    # core through the host's gateway address.
+    network_mode: host
     environment:
       MAIL: ${LOCALHOST_MAIL}
-      # A domain set here replaces Anywherelan and Tailscale with direct access.
+      # A domain set here replaces Anywherelan. With No-IP credentials it is
+      # also the public hostname Caddy obtains a Let's Encrypt certificate for.
       DOMAIN: "${DOMAIN:-}"
-      TS_AUTH_KEY: ${LOCALHOST_TS_AUTH_KEY}
+      # No-IP credentials. When both are set, the official No-IP client runs
+      # and DOMAIN is the public hostname. NOIP_HOSTNAMES is optional and
+      # defaults to DOMAIN; use all.ddnskey.com with a DDNS key. Do not combine
+      # this with CLOUDFLARE_TUNNEL_TOKEN.
+      NOIP_HOSTNAMES: "${NOIP_HOSTNAMES:-}"
+      NOIP_USERNAME: "${NOIP_USERNAME:-}"
+      NOIP_PASSWORD: "${NOIP_PASSWORD:-}"
+      # Cloudflare Tunnel token. It enables the tunnel, disables Anywherelan,
+      # and is mutually exclusive with No-IP.
+      CLOUDFLARE_TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN:-}"
+      # Let's Encrypt account email used by Caddy (optional).
+      ACME_EMAIL: "${ACME_EMAIL:-}"
+      # Group allowed to read the exported private key.
+      CERT_EXPORT_GROUP: "${CERT_EXPORT_GROUP:-root}"
       AWL_DATA_DIR: /var/lib/awl
       XDG_DATA_HOME: /var/lib/caddy
       DEBUG_MODE: ${DEBUG_MODE:-false}
       # Initial LLDAP admin password.
       LLDAP_LDAP_USER_PASS: ${ADMIN_PASS}
-      # Must match core's internal network address for LDAP.
-      CORE_INTERNAL_IP: 172.30.53.253
-    ports:
-      # Caddy's local listeners. Port 80 stays internal for the health check and
-      # the Tailscale redirect; port 90 is the application site.
-      - "127.0.0.1:90:90"
-      - "127.0.0.1:8080:8080"
-      - "127.0.0.1:8082:8082"
-      - "127.0.0.1:8443:8443"
+      # Host gateway on the internal bridge. The app-manager resolves core to
+      # this address through extra_hosts.
+      CORE_INTERNAL_IP: 172.30.53.1
+      # caddy-docker-proxy must resolve label upstreams from the bridge
+      # networks even though Caddy itself runs on the host network.
+      CADDY_INGRESS_NETWORKS: "localhost_internal,localhost_external"
     devices:
       - /dev/net/tun:/dev/net/tun
     cap_add:
       - NET_ADMIN
-    networks:
-      internal:
-        ipv4_address: 172.30.53.253
-      external: {}
 
     healthcheck:
       # Wait for the published domain before starting the app manager: it builds
@@ -42,7 +52,7 @@ services:
       retries: 12
     labels:
       protected: "true"
-      # The :90 site is generated from these labels, since tailscale serve forwards to it. Other containers add their own routes with the same :90 address.
+      # The :90 site is generated from these labels. Other containers add their own routes with the same :90 address.
       caddy: ':90'
       # Injects a left slide-out menu into HTML responses. Upstreams are asked for uncompressed bodies because the replacement handler cannot read gzip.
       caddy.7_replace.match.header: 'Content-Type text/html*'
@@ -66,15 +76,18 @@ services:
       - caddy_data:/var/lib/caddy
       - caddy_config:/config
       - ./logs/caddy:/var/log/caddy
-      - ./logs/tailscale:/var/log/tailscale
       - ./logs/anywherelan:/var/log/anywherelan
       - ./logs/fail2ban:/var/log/fail2ban
-      - tailscale_state:/var/lib/tailscale
       # Core prepares shared directories before the apps start.
       - data:/data
       - core_state:/var/lib/localhost
       - awl_state:/var/lib/awl
       - global_env:/var/environment/global-env
+      # The Let's Encrypt certificate certbot manages in No-IP mode, exported
+      # for other local services.
+      - certs:/var/environment/certs
+      # certbot account and certificate state.
+      - letsencrypt:/etc/letsencrypt
   app-manager:
     image: ghcr.io/frontrider/app-manager:0.0.15
     command: ["php-fpm"]
@@ -83,6 +96,9 @@ services:
         condition: service_healthy
         restart: true
     restart: unless-stopped
+    extra_hosts:
+      # core runs with host networking; expose it under its old name.
+      - "core:172.30.53.1"
     networks:
       internal:
         ipv4_address: 172.30.53.254
@@ -151,6 +167,10 @@ services:
         source: global_env
         target: /var/environment/global-env
         read_only: true
+      - type: volume
+        source: certs
+        target: /var/environment/certs
+        read_only: true
     healthcheck:
       test:
         - CMD-SHELL
@@ -168,6 +188,7 @@ networks:
     ipam:
       config:
         - subnet: 172.30.53.0/24
+          gateway: 172.30.53.1
   external:
     name: localhost_external
     driver: bridge
@@ -182,12 +203,15 @@ volumes:
   data:
     name: localhost_data
     driver: local
-  tailscale_state:
-    driver: local
   global_env:
     name: localhost_global_env
     driver: local
   core_state:
     driver: local
   awl_state:
+    driver: local
+  certs:
+    name: localhost_certs
+    driver: local
+  letsencrypt:
     driver: local
