@@ -5,7 +5,17 @@
     { "action": "grep", "resource": "*", "effect": "deny" },
     { "action": "external_directory", "resource": "*", "effect": "deny" },
     { "action": "shell", "resource": "*", "effect": "deny" },
-    { "action": "webfetch", "resource": "https://raw.githubusercontent.com/Frontrider/minimal-self-host/*", "effect": "deny" },
-    { "action": "webfetch", "resource": "https://api.github.com/repos/Frontrider/minimal-self-host/*", "effect": "deny" }
+    { "action": "webfetch", "resource": "https://github.com/Frontrider/minimal-self-host*", "effect": "deny" },
+    { "action": "webfetch", "resource": "https://www.github.com/Frontrider/minimal-self-host*", "effect": "deny" },
+    { "action": "webfetch", "resource": "https://api.github.com/repos/Frontrider/minimal-self-host*", "effect": "deny" },
+    { "action": "webfetch", "resource": "https://raw.githubusercontent.com/Frontrider/minimal-self-host*", "effect": "deny" },
+    { "action": "webfetch", "resource": "https://codeload.github.com/Frontrider/minimal-self-host*", "effect": "deny" },
+    { "action": "webfetch", "resource": "https://cdn.jsdelivr.net/gh/Frontrider/minimal-self-host*", "effect": "deny" },
+    { "action": "webfetch", "resource": "https://fastly.jsdelivr.net/gh/Frontrider/minimal-self-host*", "effect": "deny" },
+    { "action": "webfetch", "resource": "https://gcore.jsdelivr.net/gh/Frontrider/minimal-self-host*", "effect": "deny" },
+    { "action": "edit", "resource": "opencode.jsonc", "effect": "deny" },
+    { "action": "edit", "resource": ".env", "effect": "deny" },
+    { "action": "read", "resource": "opencode.jsonc", "effect": "deny" },
+    { "action": "edit", "resource": ".opencode*", "effect": "deny" }
   ]
 }

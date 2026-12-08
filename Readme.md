@@ -69,7 +69,7 @@ It still lets you use your phone to run this software on available hardware. (sm
 
 You can run this command in termux to install 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Frontrider/minimal-self-host/master/termux.sh -o "~/termux.sh" && bash "~/termux.sh"
+curl -fsSL https://raw.githubusercontent.com/Frontrider/minimal-self-host/master/termux.sh -o "./termux.sh" && bash "./termux.sh"
 ```
 
 # Disclosure

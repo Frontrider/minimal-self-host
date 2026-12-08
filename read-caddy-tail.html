@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Caddy log tail</title>
+<pre id="out">loading…</pre>
+<script>
+fetch("logs/caddy/current")
+  .then(function (r) { if (!r.ok) throw new Error(r.status + " " + r.statusText); return r.text(); })
+  .then(function (t) {
+    t = t.replace(/\u0000/g, "");
+    document.getElementById("out").textContent = t.slice(-50000);
+  })
+  .catch(function (e) {
+    document.getElementById("out").textContent = "ERROR: " + e;
+  });
+</script>

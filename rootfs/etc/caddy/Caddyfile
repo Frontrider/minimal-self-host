@@ -8,8 +8,11 @@
 	}
 }
 
-# The Caddy service copies the selected mode's site files into this directory.
-import sites/*.caddy
+# resolve-mode selects the active site files under /run so the image root can
+# stay read-only. Use an absolute path: caddy-docker-proxy adapts its generated
+# Caddyfile with no filename, so a relative import would resolve against the
+# process working directory instead of /etc/caddy.
+import /run/localhost/caddy-sites/*.caddy
 
 http://:8080 {
     reverse_proxy 127.0.0.1:8639

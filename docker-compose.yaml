@@ -30,6 +30,8 @@ services:
       AWL_DATA_DIR: /var/lib/awl
       XDG_DATA_HOME: /var/lib/caddy
       DEBUG_MODE: ${DEBUG_MODE:-false}
+      # s6-rc mode selection is configured in the image: the stage-2 hook
+      # generates the user bundle before the service database is compiled.
       # Initial LLDAP admin password.
       LLDAP_LDAP_USER_PASS: ${ADMIN_PASS}
       # Host gateway on the internal bridge. The app-manager resolves core to
@@ -88,24 +90,29 @@ services:
       - certs:/var/environment/certs
       # certbot account and certificate state.
       - letsencrypt:/etc/letsencrypt
+
   app-manager:
-    image: ghcr.io/frontrider/app-manager:0.0.15
-    command: ["php-fpm"]
-    depends_on:
-      core:
-        condition: service_healthy
-        restart: true
+    image: frontrider1/local-host-app-manager:latest
     restart: unless-stopped
-    extra_hosts:
-      # core runs with host networking; expose it under its old name.
-      - "core:172.30.53.1"
     networks:
-      internal:
-        ipv4_address: 172.30.53.254
+      - internal
     labels:
-      protected: "true"
       caddy: "${CADDY_SITE:-:90}"
       caddy_ingress_network: "${CADDY_NETWORK:-localhost_internal}"
+      caddy.2_redir: "/docs /docs/ permanent"
+      caddy.2_handle: "/docs/*"
+      caddy.2_handle.reverse_proxy: "{{upstreams 8080}}"
+      # Serve static public assets before the PHP catch-all.
+      caddy.3_handle: "/script/*"
+      caddy.3_handle.reverse_proxy: "{{upstreams 8081}}"
+      caddy.7_handle: "/styles/*"
+      caddy.7_handle.reverse_proxy: "{{upstreams 8081}}"
+      caddy.4_handle: "/images/*"
+      caddy.4_handle.reverse_proxy: "{{upstreams 8081}}"
+      caddy.5_handle: "/favicon.ico"
+      caddy.5_handle.reverse_proxy: "{{upstreams 8081}}"
+      caddy.6_handle: "/robots.txt"
+      caddy.6_handle.reverse_proxy: "{{upstreams 8081}}"
       # The root catch-all follows the other applications' path handlers.
       # Explicit rewrite avoids checking for PHP files in Caddy's container.
       caddy.99_handle.0_rewrite: "* /index.php"
@@ -114,7 +121,7 @@ services:
       caddy.99_handle.1_reverse_proxy.transport.root: /var/www/html/public
       caddy.99_handle.1_reverse_proxy.transport.split: .php
       caddy.99_handle.1_reverse_proxy.transport.capture_stderr: ""
-      caddy.99_handle.1_reverse_proxy.transport.env: "HTTPS {file./var/environment/global-env/HTTPS_ENABLED}"
+      caddy.99_handle.1_reverse_proxy.transport.env: "HTTPS ${FASTCGI_HTTPS:-on}"
       # Public endpoint; authentication is handled by the application.
       caddy.1_handle: "/sidebar"
       caddy.1_handle.0_rewrite: "* /index.php"
@@ -123,16 +130,18 @@ services:
       caddy.1_handle.1_reverse_proxy.transport.root: /var/www/html/public
       caddy.1_handle.1_reverse_proxy.transport.split: .php
       caddy.1_handle.1_reverse_proxy.transport.capture_stderr: ""
-      caddy.1_handle.1_reverse_proxy.transport.env: "HTTPS {file./var/environment/global-env/HTTPS_ENABLED}"
+      caddy.1_handle.1_reverse_proxy.transport.env: "HTTPS ${FASTCGI_HTTPS:-on}"
     environment:
-      CI_ENVIRONMENT: "${CI_ENVIRONMENT:-development}"
-      # The global domain file is the only source of the domain.
+      # The built image is a production image. Do not default to development
+      # here; that would enable CI_DEBUG and detailed error output at runtime.
+      CI_ENVIRONMENT: "${CI_ENVIRONMENT:-production}"
       DOMAIN_DIRECTORY: /var/environment/global-env
       APP_SCHEME: "${APP_SCHEME:-https}"
       # Resolve only the Caddy container's address on the shared network.
       CADDY_PROXY_HOST: "${CADDY_PROXY_HOST:-core}"
       app_indexPage: ""
-      # The app-manager disables secure cookies when HTTPS_ENABLED is off.
+      # Set COOKIE_SECURE=true when Caddy serves HTTPS.
+      # For HTTP-only deployments set FASTCGI_HTTPS=off and COOKIE_SECURE=false.
       cookie_secure: "${COOKIE_SECURE:-true}"
       cookie_httponly: "true"
       cookie_samesite: Lax
@@ -152,8 +161,19 @@ services:
       ldap_timeout: "${LDAP_TIMEOUT:-5}"
       ldap_sessionLifetime: "${SESSION_LIFETIME:-3600}"
 
+      # Apps are declared with singleton-tags in metadata.json: one running app per tag.
+      APPS_DIR: /apps
+      # Catalog images are published to Docker Hub by the image workflow.
+      APP_IMAGE_REGISTRY: "${APP_IMAGE_REGISTRY:-frontrider1}"
+      APP_IMAGE_TAG: "${APP_IMAGE_TAG:-latest}"
       DOCKER_BIN: /usr/local/bin/docker
       DOCKER_HOST: unix:///var/run/docker.sock
+      DOCKER_CONFIG: /var/www/html/writable/docker
+      COMPOSE_OVERLAY_BIN: /usr/local/bin/compose-overlay
+      COMPOSE_OVERLAY_DATA: /var/www/html/writable/compose-overlay
+      COMPOSE_OVERLAY_COMPOSE: "${COMPOSE_OVERLAY_COMPOSE:-auto}"
+      # Passed to each app's own Compose library-setup service.
+      KOMGA_API_KEY: "${KOMGA_API_KEY:-}"
     volumes:
       - type: bind
         # Startup grants PHP workers access to the socket's detected group.
@@ -167,10 +187,6 @@ services:
         source: global_env
         target: /var/environment/global-env
         read_only: true
-      - type: volume
-        source: certs
-        target: /var/environment/certs
-        read_only: true
     healthcheck:
       test:
         - CMD-SHELL
@@ -181,6 +197,7 @@ services:
       timeout: 5s
       start_period: 20s
       retries: 3
+
 
 networks:
   internal:

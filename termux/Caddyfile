@@ -1,0 +1,42 @@
+{
+    auto_https off
+    admin 127.0.0.1:{$CADDY_ADMIN_PORT}
+    servers {
+        trusted_proxies static 127.0.0.1/8
+    }
+}
+
+# LLDAP web UI. It is kept on its own listener because LLDAP expects root paths.
+:{$CADDY_LLDAP_PORT} {
+    reverse_proxy 127.0.0.1:{$LLDAP_HTTP_PORT}
+}
+
+# Public HTTP listener. TLS is terminated by an external reverse proxy when
+# HTTPS is enabled; Caddy itself stays on plain HTTP.
+:{$CADDY_PUBLIC_PORT} {
+    reverse_proxy 127.0.0.1:{$CADDY_SITE_PORT}
+}
+
+# Shared application site. app-manager writes route snippets into
+# CADDY_CONFIG_PATH; they are loaded here, before the app-manager catch-all.
+127.0.0.1:{$CADDY_SITE_PORT} {
+    route {
+        handle /__health {
+            respond 200
+        }
+
+        handle /sidebar* {
+            forward_auth 127.0.0.1:{$AUTH_PORT} {
+                uri /auth/api/authz/forward-auth
+                copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
+            }
+            reverse_proxy 127.0.0.1:{$APP_MANAGER_PORT}
+        }
+
+        import {$CADDY_CONFIG_PATH}/*.caddy
+
+        handle {
+            reverse_proxy 127.0.0.1:{$APP_MANAGER_PORT}
+        }
+    }
+}

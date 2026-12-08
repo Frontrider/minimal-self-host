@@ -166,6 +166,10 @@ RUN set -eux; \
 FROM alpine:3.22 AS core
 LABEL authors="frontrider"
 ARG TARGETARCH=amd64
+# Mode selection happens before s6-rc compiles the service database.
+ENV S6_RUNTIME_BUNDLEDIR=/run/localhost/s6-bundles \
+    S6_STAGE2_HOOK="/command/with-contenv /bin/sh /usr/local/lib/localhost/resolve-mode" \
+    S6_BEHAVIOUR_IF_STAGE2_FAILS=2
 RUN apk add --no-cache ca-certificates certbot cyrus-sasl curl fail2ban inotify-tools jq libgcc logrotate nginx openssl py3-ldap3 rsyslog tzdata unzip \
     && if [ "$TARGETARCH" = "arm64" ]; then apk add --no-cache gcompat libc6-compat || exit 1; fi
 RUN addgroup -S -g 1000 files && adduser -S -u 1000 -G files -h /data files
@@ -179,9 +183,12 @@ COPY --from=cloudflared-build /cloudflared /usr/local/bin/cloudflared
 COPY --from=anubis-build /anubis /usr/local/bin/anubis
 COPY rootfs/ /
 # Remove leftovers that are not part of the s6 service tree.
-RUN rm -rf /etc/s6-overlay/s6-rc.d/user-bundles.d \
+RUN rm -f /etc/s6-overlay/s6-rc.d/*/dependencies.d/*-enabled \
+    && rm -rf /etc/s6-overlay/s6-rc.d/user-bundles.d \
     && rm -f /etc/s6-overlay/s6-rc.d/noip/up
-RUN chmod +x /etc/s6-overlay/s6-rc.d/*/run /usr/local/lib/localhost/deploy-cert.sh \
+RUN chmod +x /etc/s6-overlay/s6-rc.d/*/run \
+        /usr/local/lib/localhost/deploy-cert.sh \
+        /usr/local/lib/localhost/resolve-mode \
     && mkdir -p /config /var/environment/global-env /var/environment/certs /var/www/certbot
 EXPOSE 80 90 443 8080 8082 8443
 ENTRYPOINT ["/init"]

@@ -8,11 +8,6 @@ if [ "${1:-}" != "--inside" ] && [ "${1:-}" != "--inside-awl" ] && [ "${1:-}" !=
         docker run --rm --network none --entrypoint /bin/sh \
             -e CADDY_HTTPS_MODE_ENABLED="$mode" \
             -v "$root:/source:ro" \
-            -v "$root/rootfs/etc/s6-overlay/s6-rc.d/anywherelan-enabled:/etc/s6-overlay/s6-rc.d/anywherelan-enabled:ro" \
-            -v "$root/rootfs/etc/s6-overlay/s6-rc.d/domain-file:/etc/s6-overlay/s6-rc.d/domain-file:ro" \
-            -v "$root/rootfs/etc/s6-overlay/s6-rc.d/noip-enabled:/etc/s6-overlay/s6-rc.d/noip-enabled:ro" \
-            -v "$root/rootfs/etc/s6-overlay/s6-rc.d/cloudflare-enabled:/etc/s6-overlay/s6-rc.d/cloudflare-enabled:ro" \
-            -v "$root/rootfs/etc/s6-overlay/noip-mode.sh:/etc/s6-overlay/noip-mode.sh:ro" \
             "$image" /source/tests/network-mode.sh --inside
     done
     docker run --rm --network none --cap-add NET_ADMIN --device /dev/net/tun \
@@ -195,9 +190,9 @@ fixture='main https://test.example/login http&#x3A;&#x2F;&#x2F;test.example&#x2F
     --header 'Set-Cookie: ci_session=test; path=/; secure; HttpOnly' \
     --body "$fixture" >/dev/null 2>&1 &
 /bin/caddy respond --listen 127.0.0.1:8639 --body admin >/dev/null 2>&1 &
-mkdir -p /tmp/caddy/sites
+mkdir -p /run/localhost/caddy-sites
 cp /source/rootfs/etc/caddy/Caddyfile /tmp/caddy/Caddyfile
-cp /source/rootfs/etc/caddy/sites-available/http.caddy /tmp/caddy/sites/http.caddy
+cp /source/rootfs/etc/caddy/sites-available/http.caddy /run/localhost/caddy-sites/http.caddy
 /bin/caddy run --config /tmp/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 &
 
 tries=0
@@ -231,86 +226,105 @@ else
     [ "$(curl -fsS http://127.0.0.1/)" = "$fixture" ]
 fi
 
-# A domain from the environment replaces the connectivity services.
-printf '%s' stale.example > /var/environment/global-env/domain
-printf '%s' direct.example:90 > /run/s6/container_environment/DOMAIN
-/command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/domain-file/up)"
-[ "$(cat /var/environment/global-env/DOMAIN)" = direct.example:90 ]
-[ ! -e /var/environment/global-env/domain ]
-printf '%s' 127.0.0.1:90 > /run/s6/container_environment/DOMAIN
-/command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/domain-file/up)"
-[ "$(cat /var/environment/global-env/DOMAIN)" = 127.0.0.1:90 ]
-if /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/anywherelan-enabled/up)"; then
-    echo "Anywherelan started with DOMAIN configured" >&2
-    exit 1
-fi
-rm -f /run/s6/container_environment/DOMAIN
-/command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/domain-file/up)"
-[ ! -e /var/environment/global-env/domain ]
+# Mode selection is resolved before s6-rc compiles the database.
+mkdir -p /run/localhost /var/environment/global-env
+runtime_bundles=/tmp/s6-bundles
+sites=/run/localhost/caddy-sites
 
-# No-IP credentials turn DOMAIN into the public hostname and disable Anywherelan.
-printf '%s' noip.example > /run/s6/container_environment/DOMAIN
-printf '%s' noip-user > /run/s6/container_environment/NOIP_USERNAME
-printf '%s' noip-pass > /run/s6/container_environment/NOIP_PASSWORD
-/command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/domain-file/up)"
-[ "$(cat /var/environment/global-env/DOMAIN)" = noip.example ]
-if /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/anywherelan-enabled/up)"; then
-    echo "Anywherelan started with No-IP configured" >&2
+fail() {
+    echo "$1" >&2
     exit 1
-fi
-if ! /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/noip-enabled/up)"; then
-    echo "No-IP mode did not start" >&2
-    exit 1
-fi
+}
+
+run_resolver() {
+    env -i \
+        PATH="/command:/usr/bin:/bin" \
+        DOMAIN="${1:-}" \
+        NOIP_USERNAME="${2:-}" \
+        NOIP_PASSWORD="${3:-}" \
+        CLOUDFLARE_TUNNEL_TOKEN="${4:-}" \
+        S6_RUNTIME_BUNDLEDIR="$runtime_bundles" \
+        /bin/sh /source/rootfs/usr/local/lib/localhost/resolve-mode
+}
+
+assert_mode() {
+    expected=$1
+    actual=$(cat /run/localhost/mode 2>/dev/null || true)
+    [ "$actual" = "$expected" ] || fail "Expected mode $expected, got $actual"
+    [ -f "$runtime_bundles/user/contents.d/common" ] || fail "common bundle not selected"
+    [ -f "$runtime_bundles/user/contents.d/mode-$expected" ] || fail "mode-$expected bundle not selected"
+}
+
+assert_file() {
+    file=$1
+    expected=$2
+    actual=$(cat "$file" 2>/dev/null || true)
+    [ "$actual" = "$expected" ] || fail "Expected $file=$expected, got $actual"
+}
+
+# Anywherelan: no DOMAIN, no credentials.
+run_resolver "" "" "" ""
+assert_mode anywherelan
+[ ! -e /var/environment/global-env/DOMAIN ] || fail "Anywherelan should not write DOMAIN"
+assert_file /var/environment/global-env/HTTPS_ENABLED off
+assert_file /var/environment/global-env/SCHEME http
+[ -L "$sites/http.caddy" ] || fail "Anywherelan did not select http.caddy"
+[ -L "$sites/lldap.caddy" ] || fail "Anywherelan did not select lldap.caddy"
+
+# Domain only.
+run_resolver "direct.example:90" "" "" ""
+assert_mode domain
+assert_file /var/environment/global-env/DOMAIN direct.example:90
+assert_file /var/environment/global-env/HTTPS_ENABLED off
+assert_file /var/environment/global-env/SCHEME http
+[ -L "$sites/http.caddy" ] || fail "Domain mode did not select http.caddy"
+
+# No-IP.
+run_resolver "noip.example" "noip-user" "noip-pass" ""
+assert_mode noip
+assert_file /var/environment/global-env/DOMAIN noip.example
+assert_file /var/environment/global-env/HTTPS_ENABLED on
+assert_file /var/environment/global-env/SCHEME https
+[ ! -e "$sites/http.caddy" ] || fail "No-IP mode must not select Caddy :80 sites"
+[ ! -e "$sites/lldap.caddy" ] || fail "No-IP mode must not select Caddy :8443 sites"
+
 if ! /usr/local/bin/noip-duc --version >/dev/null 2>&1; then
-    echo "The official noip-duc client is not runnable" >&2
-    exit 1
+    fail "The official noip-duc client is not runnable"
 fi
 if ! /usr/sbin/nginx -v >/dev/null 2>&1; then
-    echo "nginx is not runnable" >&2
-    exit 1
+    fail "nginx is not runnable"
 fi
 if [ ! -x /usr/local/bin/anubis ]; then
-    echo "anubis is not installed" >&2
-    exit 1
+    fail "anubis is not installed"
 fi
 if ! /usr/bin/certbot --version >/dev/null 2>&1; then
-    echo "certbot is not runnable" >&2
-    exit 1
+    fail "certbot is not runnable"
 fi
-rm -f /run/s6/container_environment/DOMAIN \
-    /run/s6/container_environment/NOIP_USERNAME \
-    /run/s6/container_environment/NOIP_PASSWORD
 
-# Cloudflare Tunnel uses DOMAIN, disables Anywherelan, and conflicts with No-IP.
-printf '%s' cf.example > /run/s6/container_environment/DOMAIN
-printf '%s' tunnel-token > /run/s6/container_environment/CLOUDFLARE_TUNNEL_TOKEN
-/command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/domain-file/up)"
-[ "$(cat /var/environment/global-env/DOMAIN)" = cf.example ]
-if /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/anywherelan-enabled/up)"; then
-    echo "Anywherelan started with Cloudflare configured" >&2
-    exit 1
-fi
-if ! /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/cloudflare-enabled/up)"; then
-    echo "Cloudflare mode did not start" >&2
-    exit 1
-fi
+# Cloudflare Tunnel.
+run_resolver "cf.example" "" "" "tunnel-token"
+assert_mode cloudflare
+assert_file /var/environment/global-env/DOMAIN cf.example
+assert_file /var/environment/global-env/HTTPS_ENABLED on
+assert_file /var/environment/global-env/SCHEME https
+[ -L "$sites/http.caddy" ] || fail "Cloudflare mode did not select http.caddy"
+
 if ! /usr/local/bin/cloudflared --version >/dev/null 2>&1; then
-    echo "The official cloudflared client is not runnable" >&2
-    exit 1
+    fail "The official cloudflared client is not runnable"
 fi
-printf '%s' noip-user > /run/s6/container_environment/NOIP_USERNAME
-printf '%s' noip-pass > /run/s6/container_environment/NOIP_PASSWORD
-if /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/cloudflare-enabled/up)"; then
-    echo "Cloudflare started with No-IP configured" >&2
-    exit 1
+
+# Invalid combinations.
+if run_resolver "cf.example" "noip-user" "noip-pass" "tunnel-token"; then
+    fail "No-IP and Cloudflare were both accepted"
 fi
-if /command/execlineb -c "$(cat /source/rootfs/etc/s6-overlay/s6-rc.d/noip-enabled/up)"; then
-    echo "No-IP started with Cloudflare configured" >&2
-    exit 1
+if run_resolver "noip.example" "noip-user" "" ""; then
+    fail "Partial No-IP credentials were accepted"
 fi
-rm -f /run/s6/container_environment/DOMAIN \
-    /run/s6/container_environment/CLOUDFLARE_TUNNEL_TOKEN \
-    /run/s6/container_environment/NOIP_USERNAME \
-    /run/s6/container_environment/NOIP_PASSWORD
+if run_resolver "" "noip-user" "noip-pass" ""; then
+    fail "No-IP without DOMAIN was accepted"
+fi
+if run_resolver "" "" "" "tunnel-token"; then
+    fail "Cloudflare without DOMAIN was accepted"
+fi
+
 echo "Network mode $CADDY_HTTPS_MODE_ENABLED passed"

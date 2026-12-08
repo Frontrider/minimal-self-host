@@ -3,11 +3,18 @@
 # Uses the initial admin login (LLDAP_LDAP_USER_PASS). The password is kept on the global_env volume.
 set -eu
 
-base=http://127.0.0.1:17180
-svc_user=service
-pass_file=/var/environment/global-env/lldap_service_password
+base="${LLDAP_HTTP_URL:-http://127.0.0.1:17180}"
+svc_user="${LLDAP_SERVICE_USER:-service}"
+pass_file="${LLDAP_SERVICE_PASSWORD_FILE:-/var/environment/global-env/lldap_service_password}"
+set_password_bin="${LLDAP_SET_PASSWORD_BIN:-/opt/lldap/lldap_set_password}"
 
-[ -s "$pass_file" ] || openssl rand -hex 24 > "$pass_file"
+if [ ! -s "$pass_file" ]; then
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -hex 24 > "$pass_file"
+  else
+    python3 -c 'import secrets; print(secrets.token_urlsafe(24))' > "$pass_file"
+  fi
+fi
 
 i=0
 until curl -fsS -o /dev/null "$base/"; do
@@ -34,6 +41,6 @@ group_id=$(gql '{"query": "{ groups { id displayName } }"}' | jq -r '.data.group
 member=$(jq -n --arg u "$svc_user" --argjson g "$group_id" '{query: "mutation($u: String!, $g: Int!) { addUserToGroup(userId: $u, groupId: $g) { ok } }", variables: {u: $u, g: $g}}')
 gql "$member" >/dev/null 2>&1 || echo "lldap-service-account: $svc_user not added to lldap_admin (may already be a member)" >&2
 
-LLDAP_USER_PASSWORD=$(cat "$pass_file") /opt/lldap/lldap_set_password \
+LLDAP_USER_PASSWORD=$(cat "$pass_file") "$set_password_bin" \
   --base-url "$base" --admin-username admin --admin-password "$LLDAP_LDAP_USER_PASS" --username "$svc_user"
 echo "lldap-service-account: $svc_user is ready"

@@ -1,8 +1,0 @@
-rootfs/etc/s6-overlay/s6-rc.d/user-bundles.d
-rootfs/etc/s6-overlay/s6-rc.d/tailscale*
-rootfs/etc/s6-overlay/s6-rc.d/cert-export
-rootfs/etc/s6-overlay/user-bundles.d/user/contents.d/tailscale-pipeline
-rootfs/etc/tailscale
-rootfs/etc/caddy/sites-available/noip.caddy
-rootfs/etc/caddy/sites-available/acme-email.caddy
-rootfs/etc/caddy/sites-available/acme-no-email.caddy

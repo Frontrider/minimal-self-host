@@ -1,0 +1,98 @@
+#!/bin/sh
+set -eu
+
+noip_configured() {
+    [ -n "${NOIP_USERNAME:-}" ] && [ -n "${NOIP_PASSWORD:-}" ]
+}
+
+cloudflare_configured() {
+    [ -n "${CLOUDFLARE_TUNNEL_TOKEN:-}" ]
+}
+
+public_domain_valid() {
+    case "${DOMAIN:-}" in
+        ''|*[!A-Za-z0-9.-]*) return 1 ;;
+        *[A-Za-z]*) ;;
+        *) return 1 ;;
+    esac
+    return 0
+}
+
+
+die() {
+    printf 'resolve-mode: %s\n' "$*" >&2
+    exit 1
+}
+
+# Select exactly one connectivity mode before the service database is compiled.
+# This is the only mode validation.
+if noip_configured && cloudflare_configured; then
+    die "No-IP and Cloudflare Tunnel cannot both be configured"
+fi
+
+if { [ -n "${NOIP_USERNAME:-}" ] || [ -n "${NOIP_PASSWORD:-}" ]; } && ! noip_configured; then
+    die "Both NOIP_USERNAME and NOIP_PASSWORD are required"
+fi
+
+if noip_configured; then
+    [ -n "${DOMAIN:-}" ] || die "DOMAIN must be the public No-IP hostname"
+    public_domain_valid || die "DOMAIN is not a valid public No-IP hostname: $DOMAIN"
+    mode=noip
+elif cloudflare_configured; then
+    [ -n "${DOMAIN:-}" ] || die "DOMAIN must be the public Cloudflare hostname"
+    public_domain_valid || die "DOMAIN is not a valid public Cloudflare hostname: $DOMAIN"
+    mode=cloudflare
+elif [ -n "${DOMAIN:-}" ]; then
+    mode=domain
+else
+    mode=anywherelan
+fi
+
+# The user bundle is the only boot selection. Reference the shared bundle and
+# exactly one static mode bundle; s6-rc resolves the nested bundles to atomic
+# services when the database is compiled.
+bundles="${S6_RUNTIME_BUNDLEDIR:-/run/localhost/s6-bundles}"
+rm -rf "$bundles"
+mkdir -p "$bundles/user/contents.d" "$bundles/user2/contents.d"
+printf 'bundle\n' > "$bundles/user/type"
+printf 'bundle\n' > "$bundles/user2/type"
+: > "$bundles/user/contents.d/common"
+: > "$bundles/user/contents.d/mode-$mode"
+
+# Caddy site selection. No-IP mode uses nginx for :80/:443/:8443, so Caddy
+# gets no local site files there. The active directory is under /run so the
+# image root filesystem can be read-only.
+sites=/run/localhost/caddy-sites
+rm -rf "$sites"
+mkdir -p "$sites"
+if [ "$mode" != "noip" ]; then
+    ln -s /etc/caddy/sites-available/http.caddy "$sites/http.caddy"
+    ln -s /etc/caddy/sites-available/lldap.caddy "$sites/lldap.caddy"
+fi
+
+# Mode-dependent values consumed by Caddy and the app-manager FastCGI route.
+envdir=/var/environment/global-env
+mkdir -p "$envdir"
+rm -f "$envdir/domain"
+case "$mode" in
+    anywherelan)
+        # AWL writes DOMAIN once it knows the node name.
+        rm -f "$envdir/DOMAIN"
+        printf '%s' off > "$envdir/HTTPS_ENABLED"
+        printf '%s' http > "$envdir/SCHEME"
+        ;;
+    noip|cloudflare)
+        printf '%s' "$DOMAIN" > "$envdir/DOMAIN"
+        printf '%s' on > "$envdir/HTTPS_ENABLED"
+        printf '%s' https > "$envdir/SCHEME"
+        ;;
+    domain)
+        printf '%s' "$DOMAIN" > "$envdir/DOMAIN"
+        printf '%s' off > "$envdir/HTTPS_ENABLED"
+        printf '%s' http > "$envdir/SCHEME"
+        ;;
+esac
+
+mkdir -p /run/localhost
+printf '%s\n' "$mode" > /run/localhost/mode
+printf 'resolve-mode: selected %s\n' "$mode"

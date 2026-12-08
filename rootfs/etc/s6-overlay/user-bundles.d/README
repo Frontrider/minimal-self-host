@@ -1,0 +1,6 @@
+The core image sets S6_RUNTIME_BUNDLEDIR=/run/localhost/s6-bundles.
+
+/usr/local/lib/localhost/resolve-mode generates the user/user2 bundle
+definitions there before s6-rc compiles the service database. The static
+user/user2 directories in this folder are therefore not used by the core
+image's boot selection.
