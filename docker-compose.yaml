@@ -1,3 +1,5 @@
+# This is a test compose file. THIS IS NOT THE PRODUCTION: EDITING IT AS SUCH WILL NEVER DO ANYTHING!
+# Doing anything to this file then pretending that an issue was fixed will not work.
 services:
   core:
     build:
@@ -92,7 +94,7 @@ services:
       - letsencrypt:/etc/letsencrypt
 
   app-manager:
-    image: frontrider1/local-host-app-manager:latest
+    image: frontrider1/app-manager:latest
     restart: unless-stopped
     networks:
       - internal
@@ -162,7 +164,7 @@ services:
       ldap_sessionLifetime: "${SESSION_LIFETIME:-3600}"
 
       # Apps are declared with singleton-tags in metadata.json: one running app per tag.
-      APPS_DIR: /apps
+      # The image contains the catalog at /var/www/html/apps.
       # Catalog images are published to Docker Hub by the image workflow.
       APP_IMAGE_REGISTRY: "${APP_IMAGE_REGISTRY:-frontrider1}"
       APP_IMAGE_TAG: "${APP_IMAGE_TAG:-latest}"

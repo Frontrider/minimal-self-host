@@ -39,8 +39,12 @@
                 items.forEach(function (item) {
                     const link = document.createElement("a");
                     let url;
-                    if (item.port != null) {
-                        url = window.location.protocol + "//" + window.location.hostname + ":" + item.port + "/";
+                    if (item.port !== undefined) {
+                        const baseUrl = window.location.origin;
+                        url = baseUrl + ":" + item.port;
+                        if (item.href !== undefined){
+                            url += "/"+item.href;
+                        }
                     } else if (item.href) {
                         url = item.href;
                     } else {
