@@ -72,6 +72,7 @@ You can run this command in termux to install
 curl -fsSL https://raw.githubusercontent.com/Frontrider/minimal-self-host/master/termux.sh -o "./termux.sh" && bash "./termux.sh"
 ```
 
+This is highly experimental and is constantly being updated.
 # Disclosure
 
 Yes, I did use an llm for this, because the number of files I needed to edit while still doing trial and error took too long.
