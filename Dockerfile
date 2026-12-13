@@ -170,7 +170,7 @@ ARG TARGETARCH=amd64
 ENV S6_RUNTIME_BUNDLEDIR=/run/localhost/s6-bundles \
     S6_STAGE2_HOOK="/command/with-contenv /bin/sh /usr/local/lib/localhost/resolve-mode" \
     S6_BEHAVIOUR_IF_STAGE2_FAILS=2
-RUN apk add --no-cache ca-certificates certbot cyrus-sasl curl fail2ban inotify-tools jq libgcc logrotate nginx openssl py3-ldap3 rsyslog tzdata unzip \
+RUN apk add --no-cache ca-certificates certbot cyrus-sasl curl fail2ban inotify-tools iptables jq libgcc logrotate nginx openssl py3-ldap3 rsyslog tailscale tzdata unzip \
     && if [ "$TARGETARCH" = "arm64" ]; then apk add --no-cache gcompat libc6-compat || exit 1; fi
 RUN addgroup -S -g 1000 files && adduser -S -u 1000 -G files -h /data files
 COPY --from=base-build /s6root/ /

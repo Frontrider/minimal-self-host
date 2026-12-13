@@ -243,6 +243,7 @@ run_resolver() {
         NOIP_USERNAME="${2:-}" \
         NOIP_PASSWORD="${3:-}" \
         CLOUDFLARE_TUNNEL_TOKEN="${4:-}" \
+        TS_AUTH_KEY="${5:-}" \
         S6_RUNTIME_BUNDLEDIR="$runtime_bundles" \
         /bin/sh /source/rootfs/usr/local/lib/localhost/resolve-mode
 }
@@ -313,6 +314,22 @@ if ! /usr/local/bin/cloudflared --version >/dev/null 2>&1; then
     fail "The official cloudflared client is not runnable"
 fi
 
+# Tailscale, using the node's MagicDNS name and Tailscale Serve for HTTPS.
+run_resolver "" "" "" "" "ts-auth-key"
+assert_mode tailscale
+[ ! -e /var/environment/global-env/DOMAIN ] || fail "Tailscale publishes DOMAIN from tailscaled"
+assert_file /var/environment/global-env/HTTPS_ENABLED on
+assert_file /var/environment/global-env/SCHEME https
+[ -L "$sites/http.caddy" ] || fail "Tailscale mode did not select http.caddy"
+[ -L "$sites/lldap.caddy" ] || fail "Tailscale mode did not select lldap.caddy"
+
+if ! tailscale version >/dev/null 2>&1; then
+    fail "The Tailscale CLI is not runnable"
+fi
+if ! tailscaled --version >/dev/null 2>&1; then
+    fail "The Tailscale daemon is not runnable"
+fi
+
 # Invalid combinations.
 if run_resolver "cf.example" "noip-user" "noip-pass" "tunnel-token"; then
     fail "No-IP and Cloudflare were both accepted"
@@ -325,6 +342,27 @@ if run_resolver "" "noip-user" "noip-pass" ""; then
 fi
 if run_resolver "" "" "" "tunnel-token"; then
     fail "Cloudflare without DOMAIN was accepted"
+fi
+if run_resolver "ts.example" "noip-user" "noip-pass" "" "ts-auth-key"; then
+    fail "Tailscale and No-IP were both accepted"
+fi
+if run_resolver "ts.example" "" "" "tunnel-token" "ts-auth-key"; then
+    fail "Tailscale and Cloudflare were both accepted"
+fi
+
+# TS_AUTH_KEY wins over DOMAIN; DOMAIN is replaced by the MagicDNS name.
+run_resolver "direct.example" "" "" "" "ts-auth-key"
+assert_mode tailscale
+[ ! -e /var/environment/global-env/DOMAIN ] || fail "Tailscale should replace DOMAIN"
+assert_file /var/environment/global-env/HTTPS_ENABLED on
+assert_file /var/environment/global-env/SCHEME https
+
+# The fail2ban jail must be valid and must not depend on a missing sshd log.
+mkdir -p /var/log/caddy
+touch /var/log/caddy/current
+if ! fail2ban-client -t >/tmp/fail2ban-test.log 2>&1; then
+    cat /tmp/fail2ban-test.log >&2
+    fail "The fail2ban configuration is invalid"
 fi
 
 echo "Network mode $CADDY_HTTPS_MODE_ENABLED passed"

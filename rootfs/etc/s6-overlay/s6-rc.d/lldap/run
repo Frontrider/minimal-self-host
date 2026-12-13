@@ -9,6 +9,23 @@ if [ -z "${CORE_INTERNAL_IP:-}" ]; then
   echo "CORE_INTERNAL_IP must be set to core's internal network address" >&2
   exit 1
 fi
+# LLDAP binds all IPv4 interfaces so startup does not depend on the
+# app-manager bridge. The INPUT chain below keeps 3890 reachable only from
+# loopback and the app-manager subnet.
+bridge_subnet="${CORE_INTERNAL_IP%.*}.0/24"
+if command -v iptables >/dev/null 2>&1; then
+  if iptables -w -N LOCALHOST_LDAP 2>/dev/null ||
+      iptables -w -F LOCALHOST_LDAP 2>/dev/null; then
+    iptables -w -A LOCALHOST_LDAP -i lo -j ACCEPT || true
+    iptables -w -A LOCALHOST_LDAP -s "$bridge_subnet" -j ACCEPT || true
+    iptables -w -A LOCALHOST_LDAP -j DROP || true
+    iptables -w -C INPUT -p tcp --dport 3890 -j LOCALHOST_LDAP 2>/dev/null ||
+      iptables -w -I INPUT 1 -p tcp --dport 3890 -j LOCALHOST_LDAP 2>/dev/null ||
+      echo "lldap: could not install the LDAP firewall rule" >&2
+  else
+    echo "lldap: could not create the LDAP firewall chain; 3890 may be exposed" >&2
+  fi
+fi
 state=/var/lib/localhost/lldap
 mkdir -p "$state"
 # Secrets are generated once and kept in the core state volume.
@@ -19,8 +36,9 @@ export LLDAP_KEY_SEED="$(cat "$state/key_seed")"
 export LLDAP_DATABASE_URL="sqlite://$state/users.db?mode=rwc"
 # Must match the base DN used by LDAP clients.
 export LLDAP_LDAP_BASE_DN=dc=example,dc=com
-# LDAP listens on core's internal address so clients can reach it.
-export LLDAP_LDAP_HOST="$CORE_INTERNAL_IP"
+# LDAP listens on all IPv4 interfaces; the firewall limits access to loopback
+# and the app-manager subnet.
+export LLDAP_LDAP_HOST=0.0.0.0
 export LLDAP_LDAP_PORT=3890
 # Web UI on loopback only; Tailscale serves it on port 8443 and the /users page embeds it.
 export LLDAP_HTTP_HOST=127.0.0.1

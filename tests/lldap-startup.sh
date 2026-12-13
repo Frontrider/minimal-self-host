@@ -50,18 +50,9 @@ if curl -fsS -o /dev/null --max-time 1 http://127.0.0.1:17180/ 2>/dev/null; then
     exit 1
 fi
 
-export CORE_INTERNAL_IP=192.0.2.1
-if sh "$startup" >/tmp/lldap-failure.log 2>&1; then
-    echo "LLDAP startup unexpectedly succeeded on an unavailable address" >&2
-    exit 1
-fi
-if ps -o args | grep -q '[s]h /etc/lldap/provision-service-account.sh'; then
-    echo "Service-account provisioning survived LLDAP shutdown" >&2
-    exit 1
-fi
 if CORE_INTERNAL_IP= sh "$startup" >/tmp/lldap-missing-ip.log 2>&1; then
     echo "LLDAP startup unexpectedly succeeded without CORE_INTERNAL_IP" >&2
     exit 1
 fi
 grep -q 'CORE_INTERNAL_IP must be set' /tmp/lldap-missing-ip.log
-echo "LLDAP configured address, forward authentication, and shutdown passed"
+echo "LLDAP loopback binding, forward authentication, and shutdown passed"

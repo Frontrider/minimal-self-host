@@ -1,0 +1,13 @@
+#!/command/with-contenv sh
+exec 2>&1
+
+# Tailscale runs in userspace networking mode, so it needs no /dev/net/tun and
+# cannot rewrite the host's routes or firewall rules. Tailscale Serve proxies
+# inbound tailnet requests to Caddy and LLDAP on loopback.
+state="${TS_STATE_DIR:-/var/lib/tailscale}"
+mkdir -p "$state" /var/run/tailscale
+
+exec tailscaled \
+    --state="$state/tailscaled.state" \
+    --socket=/var/run/tailscale/tailscaled.sock \
+    --tun=userspace-networking

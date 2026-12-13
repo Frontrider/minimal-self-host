@@ -29,6 +29,7 @@ mv "$tmp" "$config"
             if [ "$(cat /var/environment/global-env/DOMAIN 2>/dev/null)" != "$domain" ]; then
                 printf '%s' "$domain" > /var/environment/global-env/DOMAIN.tmp
                 mv /var/environment/global-env/DOMAIN.tmp /var/environment/global-env/DOMAIN
+                echo "anywherelan: listening on http://$domain"
             fi
         fi
         sleep 2

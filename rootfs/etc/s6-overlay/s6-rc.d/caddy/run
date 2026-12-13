@@ -11,4 +11,21 @@ fi
 # The Caddyfile HTTP site uses this to decide whether to redirect to HTTPS.
 export CADDY_HTTPS_MODE_ENABLED=false
 
+# The admin API is bound to all interfaces so the app-manager can reach it via
+# the bridge gateway. Restrict it to loopback and the app-manager subnet.
+bridge_subnet="${CORE_INTERNAL_IP%.*}.0/24"
+if command -v iptables >/dev/null 2>&1; then
+  if iptables -w -N LOCALHOST_CADDY_ADMIN 2>/dev/null ||
+      iptables -w -F LOCALHOST_CADDY_ADMIN 2>/dev/null; then
+    iptables -w -A LOCALHOST_CADDY_ADMIN -i lo -j ACCEPT || true
+    iptables -w -A LOCALHOST_CADDY_ADMIN -s "$bridge_subnet" -j ACCEPT || true
+    iptables -w -A LOCALHOST_CADDY_ADMIN -j DROP || true
+    iptables -w -C INPUT -p tcp --dport 2019 -j LOCALHOST_CADDY_ADMIN 2>/dev/null ||
+      iptables -w -I INPUT 1 -p tcp --dport 2019 -j LOCALHOST_CADDY_ADMIN 2>/dev/null ||
+      echo "caddy: could not install the admin firewall rule" >&2
+  else
+    echo "caddy: could not create the admin firewall chain; 2019 may be exposed" >&2
+  fi
+fi
+
 exec /bin/caddy docker-proxy --caddyfile-path /etc/caddy/Caddyfile

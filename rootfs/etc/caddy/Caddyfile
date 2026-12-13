@@ -1,4 +1,7 @@
 {
+	# The app-manager runs on the bridge and reaches Caddy through the host
+	# gateway. caddy/run limits port 2019 to loopback and the bridge subnet.
+	admin 0.0.0.0:2019
 	# DEBUG_MODE=true at build time sets this to "debug", which raises Caddy's own log level.
 	{$CADDY_GLOBAL_DEBUG}
 	# Cloudflare and Anywherelan forward over loopback. In No-IP mode nginx

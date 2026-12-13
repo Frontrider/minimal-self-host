@@ -1,5 +1,6 @@
 # This is a test compose file. THIS IS NOT THE PRODUCTION: EDITING IT AS SUCH WILL NEVER DO ANYTHING!
 # Doing anything to this file then pretending that an issue was fixed will not work.
+# the release is audited, this exists purely so an idiot llm would claim to have fixed things.
 services:
   core:
     build:
@@ -23,8 +24,14 @@ services:
       NOIP_USERNAME: "${NOIP_USERNAME:-}"
       NOIP_PASSWORD: "${NOIP_PASSWORD:-}"
       # Cloudflare Tunnel token. It enables the tunnel, disables Anywherelan,
-      # and is mutually exclusive with No-IP.
+      # and is mutually exclusive with No-IP and Tailscale.
       CLOUDFLARE_TUNNEL_TOKEN: "${CLOUDFLARE_TUNNEL_TOKEN:-}"
+      # Tailscale auth key. It enables the Tailscale mode, disables Anywherelan,
+      # and is mutually exclusive with No-IP and Cloudflare Tunnel. DOMAIN is
+      # optional; when unset the node's MagicDNS name is published.
+      TS_AUTH_KEY: "${TS_AUTH_KEY:-}"
+      TS_HOSTNAME: "${TS_HOSTNAME:-}"
+      TS_STATE_DIR: /var/lib/tailscale
       # Let's Encrypt account email used by Caddy (optional).
       ACME_EMAIL: "${ACME_EMAIL:-}"
       # Group allowed to read the exported private key.
@@ -58,6 +65,10 @@ services:
       protected: "true"
       # The :90 site is generated from these labels. Other containers add their own routes with the same :90 address.
       caddy: ':90'
+      # Tailscale Serve and the other front ends proxy to :90 over HTTP. Force
+      # the request Host to the published domain so the app does not build
+      # https://127.0.0.1:90 URLs from the upstream address.
+      caddy.0_request_header: 'Host {file./var/environment/global-env/DOMAIN}'
       # Injects a left slide-out menu into HTML responses. Upstreams are asked for uncompressed bodies because the replacement handler cannot read gzip.
       caddy.7_replace.match.header: 'Content-Type text/html*'
       caddy.7_replace: '"</body>" "{file./etc/caddy/menu.html}</body>"'
@@ -86,6 +97,7 @@ services:
       - data:/data
       - core_state:/var/lib/localhost
       - awl_state:/var/lib/awl
+      - tailscale_state:/var/lib/tailscale
       - global_env:/var/environment/global-env
       # The Let's Encrypt certificate certbot manages in No-IP mode, exported
       # for other local services.
@@ -98,6 +110,10 @@ services:
     restart: unless-stopped
     networks:
       - internal
+    # core is on host networking, so Docker DNS has no entry for it. The
+    # app-manager must resolve core to the bridge gateway explicitly.
+    extra_hosts:
+      - "core:172.30.53.1"
     labels:
       caddy: "${CADDY_SITE:-:90}"
       caddy_ingress_network: "${CADDY_NETWORK:-localhost_internal}"
@@ -228,6 +244,8 @@ volumes:
   core_state:
     driver: local
   awl_state:
+    driver: local
+  tailscale_state:
     driver: local
   certs:
     name: localhost_certs

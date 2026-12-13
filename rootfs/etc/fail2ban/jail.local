@@ -1,0 +1,20 @@
+[DEFAULT]
+# Never ban the proxy/loopback addresses used by Caddy, nginx, Tailscale, or
+# the app-manager bridge.
+ignoreip = 127.0.0.1/8 ::1 172.30.53.0/24 172.17.0.0/16
+backend = polling
+
+[sshd]
+# There is no sshd in this image; Alpine enables this jail by default and then
+# fails to start because /var/log/auth.log does not exist.
+enabled = false
+
+[caddy-blocklist]
+enabled = true
+filter = caddy-blocklist
+# caddy-log pipes Caddy's stdout through logger(1); rsyslog writes it here.
+logpath = /var/log/caddy/current
+maxretry = 1
+findtime = 1h
+bantime = 24h
+banaction = iptables-allports

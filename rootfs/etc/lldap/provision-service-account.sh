@@ -17,7 +17,7 @@ if [ ! -s "$pass_file" ]; then
 fi
 
 i=0
-until curl -fsS -o /dev/null "$base/"; do
+until curl -fsS -o /dev/null "$base/" 2>/dev/null; do
   i=$((i + 1))
   if [ "$i" -ge 60 ]; then
     echo "lldap-service-account: LLDAP did not become ready" >&2
@@ -33,13 +33,22 @@ gql() {
   curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d "$1" "$base/api/graphql"
 }
 
-# Errors here usually mean the user or membership already exists, so they are not fatal.
-create=$(jq -n --arg id "$svc_user" '{query: "mutation($u: CreateUserInput!) { createUser(user: $u) { id } }", variables: {u: {id: $id, email: "service@localhost", displayName: "Service account"}}}')
-gql "$create" >/dev/null 2>&1 || echo "lldap-service-account: user $svc_user not created (may already exist)" >&2
+# Check first so an existing account or membership does not make LLDAP log a
+# UNIQUE constraint error on every boot.
+user_query=$(jq -n --arg u "$svc_user" '{query: "query($u: String!) { user(userId: $u) { id } }", variables: {u: $u}}')
+user_id=$(gql "$user_query" 2>/dev/null | jq -r '.data.user.id // empty' 2>/dev/null || true)
+if [ -z "$user_id" ]; then
+  create=$(jq -n --arg id "$svc_user" '{query: "mutation($u: CreateUserInput!) { createUser(user: $u) { id } }", variables: {u: {id: $id, email: "service@localhost", displayName: "Service account"}}}')
+  gql "$create" >/dev/null 2>&1 || echo "lldap-service-account: user $svc_user not created (may already exist)" >&2
+fi
 
 group_id=$(gql '{"query": "{ groups { id displayName } }"}' | jq -r '.data.groups[] | select(.displayName == "lldap_admin") | .id')
-member=$(jq -n --arg u "$svc_user" --argjson g "$group_id" '{query: "mutation($u: String!, $g: Int!) { addUserToGroup(userId: $u, groupId: $g) { ok } }", variables: {u: $u, g: $g}}')
-gql "$member" >/dev/null 2>&1 || echo "lldap-service-account: $svc_user not added to lldap_admin (may already be a member)" >&2
+member_query=$(jq -n --arg u "$svc_user" '{query: "query($u: String!) { user(userId: $u) { groups { id } } }", variables: {u: $u}}')
+is_member=$(gql "$member_query" 2>/dev/null | jq -r --argjson g "$group_id" '.data.user.groups[]? | select(.id == $g) | .id' 2>/dev/null || true)
+if [ -z "$is_member" ]; then
+  member=$(jq -n --arg u "$svc_user" --argjson g "$group_id" '{query: "mutation($u: String!, $g: Int!) { addUserToGroup(userId: $u, groupId: $g) { ok } }", variables: {u: $u, g: $g}}')
+  gql "$member" >/dev/null 2>&1 || echo "lldap-service-account: $svc_user not added to lldap_admin (may already be a member)" >&2
+fi
 
 LLDAP_USER_PASSWORD=$(cat "$pass_file") "$set_password_bin" \
   --base-url "$base" --admin-username admin --admin-password "$LLDAP_LDAP_USER_PASS" --username "$svc_user"

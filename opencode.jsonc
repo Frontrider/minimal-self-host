@@ -6,6 +6,9 @@
     { "action": "external_directory", "resource": "*", "effect": "deny" },
     { "action": "shell", "resource": "*", "effect": "deny" },
     { "action": "webfetch", "resource": "https://github.com/Frontrider/minimal-self-host*", "effect": "deny" },
+    { "action": "webfetch", "resource": "https://ghrproxy.net/*", "effect": "deny" },
+    { "action": "webfetch", "resource": "https://r.jina.ai/*", "effect": "deny" },
+
     { "action": "webfetch", "resource": "https://www.github.com/Frontrider/minimal-self-host*", "effect": "deny" },
     { "action": "webfetch", "resource": "https://api.github.com/repos/Frontrider/minimal-self-host*", "effect": "deny" },
     { "action": "webfetch", "resource": "https://raw.githubusercontent.com/Frontrider/minimal-self-host*", "effect": "deny" },

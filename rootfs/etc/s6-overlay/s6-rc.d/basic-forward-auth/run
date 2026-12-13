@@ -1,3 +1,5 @@
 #!/command/with-contenv sh
 exec 2>&1
+# LLDAP listens on all IPv4 interfaces; loopback is allowed by its firewall.
+export LDAP_HOST=127.0.0.1
 exec python3 /etc/basic-forward-auth/server.py

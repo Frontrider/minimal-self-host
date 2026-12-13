@@ -1,0 +1,75 @@
+#!/command/with-contenv sh
+exec 2>&1
+
+# Only selected by mode-tailscale, which resolve-mode picks when TS_AUTH_KEY is
+# set. Guard again so a manually enabled bundle cannot join an empty tailnet.
+if [ -z "${TS_AUTH_KEY:-}" ]; then
+    echo "tailscale-up: TS_AUTH_KEY is not set" >&2
+    exit 1
+fi
+
+socket=/var/run/tailscale/tailscaled.sock
+envdir=/var/environment/global-env
+serve_config=/etc/tailscale/serve.json
+mkdir -p "$envdir"
+
+# tailscaled creates the socket once it is ready to accept CLI commands.
+attempts=0
+until [ -S "$socket" ]; do
+    attempts=$((attempts + 1))
+    if [ "$attempts" -ge 120 ]; then
+        echo "tailscale-up: tailscaled socket did not appear" >&2
+        exit 1
+    fi
+    sleep 1
+done
+
+# Only authenticate when the persisted state is not already running. Reusing an
+# expired auth key against an already-authorized node would fail needlessly.
+if ! tailscale --socket="$socket" status --json 2>/dev/null |
+        jq -e '.BackendState == "Running"' >/dev/null 2>&1; then
+    set -- up --auth-key="$TS_AUTH_KEY" --ssh=false --accept-dns=false
+    if [ -n "${TS_HOSTNAME:-}" ]; then
+        set -- "$@" --hostname="$TS_HOSTNAME"
+    fi
+
+    # Authentication can fail while the tailnet is unreachable. Retry in place so
+    # s6 does not restart the service in a tight loop.
+    until tailscale --socket="$socket" "$@"; do
+        echo "tailscale-up: authentication failed; retrying" >&2
+        sleep 5
+    done
+fi
+
+# Incoming connections must be allowed; the node is meant to serve the stack.
+tailscale --socket="$socket" set --shields-up=false >/dev/null 2>&1 || true
+
+# Tailscale Serve terminates HTTPS on the tailnet and proxies to Caddy's shared
+# site and LLDAP. The LocalAPI replaces the whole serve config, so reapplying is
+# safe. The served domain changes only when the node is renamed.
+served_domain=""
+while :; do
+    name="$(tailscale --socket="$socket" status --json 2>/dev/null |
+        jq -r '(.Self.DNSName // .Self.HostName // empty)' 2>/dev/null |
+        sed 's/\.$//')" || name=""
+    if [ -n "$name" ]; then
+        if [ "$(cat "$envdir/DOMAIN" 2>/dev/null)" != "$name" ]; then
+            printf '%s' "$name" > "$envdir/DOMAIN.tmp"
+            mv "$envdir/DOMAIN.tmp" "$envdir/DOMAIN"
+            echo "tailscale-up: listening on https://$name"
+        fi
+
+        if [ "$served_domain" != "$name" ] && [ -f "$serve_config" ]; then
+            if sed "s/__DOMAIN__/$name/g" "$serve_config" |
+                    curl -fsS --unix-socket "$socket" \
+                        -H 'Sec-Tailscale: localapi' \
+                        -X POST --data-binary @- \
+                        http://local-tailscaled.sock/localapi/v0/serve-config; then
+                served_domain="$name"
+            else
+                echo "tailscale-up: serve configuration not applied yet; retrying" >&2
+            fi
+        fi
+    fi
+    sleep "${TS_DOMAIN_REFRESH:-10}"
+done
