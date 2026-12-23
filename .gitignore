@@ -1,3 +1,5 @@
 logs
 .env
 
+docker-compose.yaml
+*.pyc

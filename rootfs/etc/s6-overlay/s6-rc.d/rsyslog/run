@@ -1,3 +1,7 @@
 #!/command/with-contenv sh
 exec 2>&1
+# s6 guarantees a single rsyslogd instance. Remove a pidfile left behind by a
+# previous run: if its PID has been reused, rsyslogd treats it as another live
+# instance and refuses to start with error -3000.
+rm -f /run/rsyslogd.pid
 exec rsyslogd -n -i /run/rsyslogd.pid -f /etc/rsyslog.conf

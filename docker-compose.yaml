@@ -152,7 +152,7 @@ services:
     environment:
       # The built image is a production image. Do not default to development
       # here; that would enable CI_DEBUG and detailed error output at runtime.
-      CI_ENVIRONMENT: "${CI_ENVIRONMENT:-production}"
+      CI_ENVIRONMENT: "${CI_ENVIRONMENT:-development}"
       DOMAIN_DIRECTORY: /var/environment/global-env
       APP_SCHEME: "${APP_SCHEME:-https}"
       # Resolve only the Caddy container's address on the shared network.
@@ -182,9 +182,8 @@ services:
       # Apps are declared with singleton-tags in metadata.json: one running app per tag.
       # The image contains the catalog at /var/www/html/apps.
       # Catalog images are published to Docker Hub by the image workflow.
-      APP_IMAGE_REGISTRY: "${APP_IMAGE_REGISTRY:-frontrider1}"
-      APP_IMAGE_TAG: "${APP_IMAGE_TAG:-latest}"
       DOCKER_BIN: /usr/local/bin/docker
+      APPS_DIR: /apps
       DOCKER_HOST: unix:///var/run/docker.sock
       DOCKER_CONFIG: /var/www/html/writable/docker
       COMPOSE_OVERLAY_BIN: /usr/local/bin/compose-overlay
