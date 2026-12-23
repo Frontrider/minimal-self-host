@@ -52,27 +52,6 @@ You can use this to navigate.
 
 For jellyfin, if you logged out manually, you can log back in by visiting the page again from the sidebar.
 
-# Termux
-
-Termux is an android app that gives you linux environment without rooting the phone. (rooting it and installing an actual linux system is more ideal)
-It can let you run this service on unrooted android. 
-https://termux.dev/en/
-https://f-droid.org/packages/com.termux/
-https://play.google.com/store/apps/details?id=com.termux&hl=en-US&pli=1
-
-Running the `termux.sh` file on your unrooted android inside gives you the same full stack that is normally acquired by either running the release compose file, 
-or the [ISO](https://github.com/Frontrider/local-host-arch). 
-Note that this will NOT handle sandboxing, and logins may also be semi-compromised based on what was exposed. 
-
-It still lets you use your phone to run this software on available hardware. (smartphones just from the last 5-6 years are more than strong enough to serve as personal servers)
-
-
-You can run this command in termux to install 
-```bash
-curl -fsSL https://raw.githubusercontent.com/Frontrider/minimal-self-host/master/termux.sh -o "./termux.sh" && bash "./termux.sh"
-```
-
-This is highly experimental and is constantly being updated.
 # Disclosure
 
 Yes, I did use an llm for this, because the number of files I needed to edit while still doing trial and error took too long.
